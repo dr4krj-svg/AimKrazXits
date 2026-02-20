@@ -1,0 +1,227 @@
+--[[
+    KrazAim Pro - PREMIUM EDITION
+    ESP: [ X ] | Cor: [ P ] | Aimbot Master: [ J ] | Mirar: [ Botão Direito ]
+]]
+
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+local Stats = game:GetService("Stats")
+local Camera = workspace.CurrentCamera
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+if _G.KrazClean then _G.KrazClean() end
+
+-- CONVIDAR DISCORD
+local function DiscordInvite()
+    local inviteCode = "hkRYADZM5z"
+    local http = (syn and syn.request) or (http and http.request) or http_request or (fluxus and fluxus.request) or request
+    if http then
+        http({
+            Url = "http://127.0.0.1:6463/rpc?v=1",
+            Method = "POST",
+            Headers = {["Content-Type"] = "application/json", ["Origin"] = "https://discord.com"},
+            Body = HttpService:JSONEncode({cmd = "INVITE_BROWSER", args = {code = inviteCode}, nonce = HttpService:GenerateGUID(false)}),
+        })
+    end
+end
+DiscordInvite()
+
+local LocalPlayer = Players.LocalPlayer
+local startTime = os.time()
+
+local settings = {
+    espEnabled = false,
+    aimMaster = false, -- Se o sistema de mira está ligado
+    holdingMouse2 = false, -- Se você está segurando o botão de mirar
+    espColor = Color3.fromRGB(160, 32, 240),
+    colors = {
+        Color3.fromRGB(160, 32, 240),
+        Color3.fromRGB(255, 48, 48),
+        Color3.fromRGB(0, 255, 120),
+        Color3.fromRGB(0, 160, 255),
+        Color3.fromRGB(255, 200, 0)
+    },
+    colorIndex = 1,
+    fov = 150,
+    smoothness = 0.18
+}
+
+-- FOV Circle
+local fovCircle = Drawing.new("Circle")
+fovCircle.Thickness = 1
+fovCircle.Radius = settings.fov
+fovCircle.Visible = false
+fovCircle.Transparency = 1
+
+-- Interface
+local screenGui = Instance.new("ScreenGui", CoreGui)
+screenGui.Name = "KrazAim_Pro"
+
+local minBtn = Instance.new("TextButton", screenGui)
+minBtn.Size = UDim2.new(0, 55, 0, 55); minBtn.Position = UDim2.new(0.02, 0, 0.15, 0)
+minBtn.BackgroundColor3 = Color3.fromRGB(25, 25, 25); minBtn.Text = "K"; minBtn.TextColor3 = settings.espColor
+minBtn.Font = Enum.Font.GothamBold; minBtn.TextSize = 26; Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 12)
+local btnStroke = Instance.new("UIStroke", minBtn); btnStroke.Color = settings.espColor; btnStroke.Thickness = 2.5
+
+local mainFrame = Instance.new("Frame", screenGui)
+mainFrame.Size = UDim2.new(0, 240, 0, 380); mainFrame.Position = UDim2.new(0.05, 0, 0.3, 0)
+mainFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 15); Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 15)
+local mainStroke = Instance.new("UIStroke", mainFrame); mainStroke.Color = settings.espColor; mainStroke.Thickness = 2
+
+local title = Instance.new("TextLabel", mainFrame)
+title.Size = UDim2.new(1, 0, 0, 50); title.BackgroundTransparency = 1; title.Text = "KrazAim Pro"
+title.TextColor3 = Color3.fromRGB(255, 255, 255); title.Font = Enum.Font.GothamBold; title.TextSize = 20
+
+local statsLabel = Instance.new("TextLabel", mainFrame)
+statsLabel.Size = UDim2.new(1, 0, 0, 20); statsLabel.Position = UDim2.new(0, 0, 0, 45); statsLabel.BackgroundTransparency = 1
+statsLabel.TextColor3 = Color3.fromRGB(150, 150, 150); statsLabel.Font = Enum.Font.GothamSemibold; statsLabel.TextSize = 10
+
+-- BOTÕES
+local function createMenuBtn(text, pos)
+    local b = Instance.new("TextButton", mainFrame)
+    b.Size = UDim2.new(0, 200, 0, 42); b.Position = pos; b.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+    b.TextColor3 = Color3.fromRGB(255, 255, 255); b.Font = Enum.Font.GothamBold; b.TextSize = 13
+    Instance.new("UICorner", b); b.Text = text; return b
+end
+
+local espToggle = createMenuBtn("ESP: OFF", UDim2.new(0.5, -100, 0, 80))
+local aimToggle = createMenuBtn("AIM MASTER: OFF", UDim2.new(0.5, -100, 0, 130))
+local colorBtn = createMenuBtn("MUDAR COR", UDim2.new(0.5, -100, 0, 180))
+
+local instr = Instance.new("TextLabel", mainFrame)
+instr.Size = UDim2.new(1, 0, 0, 100); instr.Position = UDim2.new(0, 0, 1, -110); instr.BackgroundTransparency = 1
+instr.Text = "COMANDOS:\n[ X ] TOGGLE ESP\n[ J ] AIMBOT MASTER\n[ P ] TROCAR CORES\n[ MOUSE 2 ] SEGURE P/ MIRAR"; instr.TextColor3 = Color3.fromRGB(100, 100, 100)
+instr.Font = Enum.Font.GothamBold; instr.TextSize = 10
+
+-----------------------------------------------------------
+-- LÓGICA E FIXES
+-----------------------------------------------------------
+local allTracers = {}
+
+local function removeTracer(p)
+    if allTracers[p] then allTracers[p].Visible = false; allTracers[p]:Remove(); allTracers[p] = nil end
+end
+
+_G.KrazClean = function()
+    for p, _ in pairs(allTracers) do removeTracer(p) end
+    fovCircle:Remove(); screenGui:Destroy()
+end
+
+local function isVisible(part)
+    local origin = Camera.CFrame.Position
+    local direction = (part.Position - origin).Unit * (part.Position - origin).Magnitude
+    local rayParams = RaycastParams.new()
+    rayParams.FilterDescendantsInstances = {LocalPlayer.Character, Camera}
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    local result = workspace:Raycast(origin, direction, rayParams)
+    return (result and result.Instance:IsDescendantOf(part.Parent))
+end
+
+local function getClosestPlayer()
+    local closest, shortestDistance = nil, settings.fov
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("Head") and player.Character.Humanoid.Health > 0 then
+            local pos, onScreen = Camera:WorldToViewportPoint(player.Character.Head.Position)
+            if onScreen then
+                local dist = (Vector2.new(pos.X, pos.Y) - Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)).Magnitude
+                if dist < shortestDistance and isVisible(player.Character.Head) then
+                    closest = player; shortestDistance = dist
+                end
+            end
+        end
+    end
+    return closest
+end
+
+-----------------------------------------------------------
+-- RENDER LOOP
+-----------------------------------------------------------
+RunService.RenderStepped:Connect(function()
+    statsLabel.Text = "FPS: " .. math.floor(1/RunService.RenderStepped:Wait()) .. " | PING: " .. math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue()) .. "ms"
+    
+    fovCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+    fovCircle.Color = settings.espColor
+    fovCircle.Visible = settings.aimMaster
+
+    -- Aimbot (Só puxa se Master estiver ON e estiver segurando Botão Direito)
+    if settings.aimMaster and settings.holdingMouse2 then
+        local target = getClosestPlayer()
+        if target then
+            local tPos = Camera:WorldToViewportPoint(target.Character.Head.Position)
+            local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+            mousemoverel((tPos.X - center.X) * settings.smoothness, (tPos.Y - center.Y) * settings.smoothness)
+        end
+    end
+
+    -- ESP
+    for _, player in pairs(Players:GetPlayers()) do
+        if player == LocalPlayer then continue end
+        local char = player.Character
+        local tracer = allTracers[player]
+
+        if settings.espEnabled and char and char:FindFirstChild("HumanoidRootPart") and char.Humanoid.Health > 0 then
+            if not tracer then tracer = Drawing.new("Line"); tracer.Thickness = 1.5; allTracers[player] = tracer end
+            local pos, onScreen = Camera:WorldToViewportPoint(char.HumanoidRootPart.Position)
+            if onScreen then
+                tracer.Visible = true
+                tracer.From = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
+                tracer.To = Vector2.new(pos.X, pos.Y); tracer.Color = settings.espColor
+            else tracer.Visible = false end
+
+            local hl = char:FindFirstChild("KrazHighlight") or Instance.new("Highlight", char)
+            hl.Name = "KrazHighlight"; hl.OutlineColor = settings.espColor; hl.FillTransparency = 1; hl.Enabled = true
+        else
+            if tracer then tracer.Visible = false end
+            if char and char:FindFirstChild("KrazHighlight") then char.KrazHighlight.Enabled = false end
+        end
+    end
+end)
+
+-----------------------------------------------------------
+-- CONTROLES DE INPUT
+-----------------------------------------------------------
+local function updateUI()
+    espToggle.Text = settings.espEnabled and "ESP: ATIVO" or "ESP: INATIVO"
+    espToggle.BackgroundColor3 = settings.espEnabled and Color3.fromRGB(45, 120, 45) or Color3.fromRGB(120, 45, 45)
+    aimToggle.Text = settings.aimMaster and "AIM MASTER: ON" or "AIM MASTER: OFF"
+    aimToggle.BackgroundColor3 = settings.aimMaster and Color3.fromRGB(45, 120, 45) or Color3.fromRGB(120, 45, 45)
+    mainStroke.Color = settings.espColor; btnStroke.Color = settings.espColor; minBtn.TextColor3 = settings.espColor
+end
+
+local function changeColor()
+    settings.colorIndex = (settings.colorIndex % #settings.colors) + 1
+    settings.espColor = settings.colors[settings.colorIndex]
+    updateUI()
+end
+
+espToggle.MouseButton1Click:Connect(function() settings.espEnabled = not settings.espEnabled; updateUI() end)
+aimToggle.MouseButton1Click:Connect(function() settings.aimMaster = not settings.aimMaster; updateUI() end)
+colorBtn.MouseButton1Click:Connect(changeColor)
+minBtn.MouseButton1Click:Connect(function() mainFrame.Visible = not mainFrame.Visible end)
+
+UserInputService.InputBegan:Connect(function(i, p)
+    if p then return end
+    if i.KeyCode == Enum.KeyCode.X then settings.espEnabled = not settings.espEnabled; updateUI()
+    elseif i.KeyCode == Enum.KeyCode.J then settings.aimMaster = not settings.aimMaster; updateUI()
+    elseif i.KeyCode == Enum.KeyCode.P then changeColor()
+    elseif i.UserInputType == Enum.UserInputType.MouseButton2 then settings.holdingMouse2 = true end
+end)
+
+UserInputService.InputEnded:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton2 then settings.holdingMouse2 = false end
+end)
+
+Players.PlayerRemoving:Connect(removeTracer)
+
+local function drag(obj)
+    local dragging, dragStart, startPos
+    obj.InputBegan:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true; dragStart = input.Position; startPos = obj.Position end end)
+    obj.InputChanged:Connect(function(input) if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then local delta = input.Position - dragStart; obj.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y) end end)
+    obj.InputEnded:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end end)
+end
+drag(mainFrame); drag(minBtn)
+
+updateUI()
